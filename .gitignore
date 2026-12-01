@@ -1,0 +1,30 @@
+# 构建产物
+bin/
+obj/
+.vs/
+*.exe
+*.pdb
+*.ilk
+*.cache
+
+# 个人状态与配置
+settings.ini
+settings.before-*.ini
+window-position*.txt
+song-offsets.txt
+desktop.ini
+
+# 本地歌词（版权/个人内容，不入库）
+lyrics/
+
+# 截图与临时素材
+*.png
+*.jpg
+*.jpeg
+*.webp
+!鲸词-图标.png
+*.log
+
+# 旧版本/禁用文件
+*.before-*
+*.disabled
