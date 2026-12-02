@@ -1,4 +1,4 @@
-# 鲸词桌面歌词
+﻿# 鲸词桌面歌词
 
 Windows 桌面透明歌词层，给酷狗 PC 版用。不改酷狗、不注入进程，只读取 Windows 系统媒体会话、可选的 Now Playing 本地接口和歌词文件。
 
@@ -96,7 +96,7 @@ lyrics\花がら - tayori.lrc
 - 装了 Now Playing 服务时，可直接读取酷狗的歌曲、进度和暂停状态
 - 从歌曲中间启动歌词层，也能直接落到当前句，不用再从 0 计时
 - 播放器里拖动进度、暂停后继续，会自动重新对齐
-- 每 0.4 秒检查一次媒体会话，切歌重置更快
+- 每 150 毫秒检查一次媒体会话，切歌重置更快
 - 前奏还没到第一句时不再提前显示第一句
 - 读不到播放位置时，仍用计时 + 手动同步
 
@@ -144,6 +144,36 @@ lyrics\花がら - tayori.lrc
 
 ## 重新编译
 
-源码在同一目录：`Program.cs`、`OverlayWindow.cs`、`MediaProbe.cs`、`KugouPosition.cs`、`LrcParser.cs`、`AudioPeak.cs`。
+源码在同一目录：`Program.cs`、`OverlayWindow.cs`、`MediaProbe.cs`、`LrcParser.cs`、`AudioPeak.cs`、`NowPlayingClient.cs`、`SettingsWindow.cs`、`SettingsButtonWindow.cs`。
 
 用 .NET Framework 4.8 的 `csc`，参考 WPF、WinForms、UIAutomation 和 WinRT 元数据即可；`build.ps1` 已附。
+
+## 开源与许可
+
+本项目代码使用 **MIT License**，见 [LICENSE](LICENSE)。
+
+- 允许使用、修改、分发和商业使用，保留版权与许可声明即可
+- 这是一个个人项目，不提供任何形式的担保
+- 非官方项目，与酷狗、网易云音乐、Now Playing 均无隶属关系
+- “酷狗”“网易云音乐”等名称仅用于说明兼容性，相关商标归各自权利人
+
+## 隐私与网络
+
+- 不修改酷狗、不注入进程、不读取会员内容
+- 联网只用于查询公开歌词接口；可选连接本机 `127.0.0.1:9863` 的 Now Playing 服务
+- 代码中没有上传本地文件、账号或听歌记录的逻辑
+- 截图和歌词只保存在本机；`settings.ini`、`window-position.txt`、`song-offsets.txt`、`lyrics/` 都不进入 Git
+- Now Playing 是可选外部程序，不随本项目分发
+
+## 歌词与第三方内容
+
+- 仓库不包含歌词文件；`lyrics/` 已被 `.gitignore` 排除
+- 歌词版权归原权利人，本项目不提供歌词下载或分发
+- 公开歌词接口可能变更、限流或失效，使用时请遵守对应平台条款
+- 字体使用 Windows 系统字体，不随仓库分发；图标为本项目资源
+
+## 发行
+
+- Git 只保存源码和小体积资源
+- 可执行文件通过 GitHub Releases 发布，不提交 `exe`、`bin/`、`obj/`
+- 程序未签名，Windows SmartScreen 可能提示“未知发布者”
