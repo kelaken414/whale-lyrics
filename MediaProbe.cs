@@ -15,6 +15,9 @@ namespace WhaleLyrics
         public bool HasSession;
         public bool HasPosition;
         public double Position;
+        public bool HasDuration;
+        public double Duration;
+        public string RepeatMode = "";
     }
 
     public static class MediaProbe

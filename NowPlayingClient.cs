@@ -132,6 +132,11 @@ namespace WhaleLyrics
 
                 double position = 0;
                 bool hasPosition = false;
+                double duration = 0;
+                bool hasDuration = false;
+                if (double.TryParse(GetString(track, "duration"), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out duration) && duration > 0)
+                    hasDuration = true;
                 string progressJson = GetJson(BaseUrl + "/api/query/progress");
                 if (!string.IsNullOrWhiteSpace(progressJson))
                 {
@@ -158,7 +163,10 @@ namespace WhaleLyrics
                     Artist = GetString(track, "author"),
                     Playing = !GetBool(player, "isPaused"),
                     HasPosition = hasPosition,
-                    Position = position
+                    Position = position,
+                    HasDuration = hasDuration,
+                    Duration = duration,
+                    RepeatMode = GetString(player, "repeatType")
                 };
             }
             catch

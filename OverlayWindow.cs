@@ -53,6 +53,8 @@ namespace WhaleLyrics
         private double _offset;
         private double _positionBase;
         private double _lastMediaPosition = -1;
+        private DateTime _nearEndAt = DateTime.MinValue;
+        private bool _nearEndResetDone;
         private bool _playing;
         private bool _polling;
         private int _loadGeneration;
@@ -662,6 +664,8 @@ namespace WhaleLyrics
                 _offset = GetSongOffset(newKey);
                 _positionBase = 0;
                 _lastMediaPosition = -1;
+                _nearEndAt = DateTime.MinValue;
+                _nearEndResetDone = false;
                 _clock.Reset();
                 _lineIndex = -1;
                 _lineShownAt = DateTime.MinValue;
@@ -698,6 +702,8 @@ namespace WhaleLyrics
                         _chars.Clear();
                         _transChars.Clear();
                         _particles.Clear();
+                        _nearEndAt = DateTime.MinValue;
+                        _nearEndResetDone = false;
                     }
 
                     if (trackChanged)
@@ -719,6 +725,37 @@ namespace WhaleLyrics
                             _clock.Start();
                         }
                     }
+
+                    // 某些播放器/Now Playing 在单曲循环时进度会停在结尾不回落；
+                    // 到结尾持续 2 秒且仍在播放，按循环处理，避免永远停最后一句。
+                    bool nearEnd = info.HasDuration && info.Duration > 5
+                                   && info.Position >= info.Duration - 1.5;
+                    if (nearEnd && info.Playing)
+                    {
+                        if (_nearEndAt == DateTime.MinValue)
+                        {
+                            _nearEndAt = DateTime.Now;
+                        }
+                        else if (!_nearEndResetDone && (DateTime.Now - _nearEndAt).TotalSeconds > 2.0)
+                        {
+                            _positionBase = 0;
+                            _clock.Restart();
+                            _lineIndex = -1;
+                            _lineShownAt = DateTime.MinValue;
+                            _lineProgress = 0;
+                            _chars.Clear();
+                            _transChars.Clear();
+                            _particles.Clear();
+                            _nearEndAt = DateTime.Now;
+                            _nearEndResetDone = true;
+                        }
+                    }
+                    else if (!nearEnd)
+                    {
+                        _nearEndAt = DateTime.MinValue;
+                        _nearEndResetDone = false;
+                    }
+
                     _lastMediaPosition = info.Position;
                 }
                 else if (!_clock.IsRunning)
