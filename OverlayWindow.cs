@@ -151,6 +151,7 @@ namespace WhaleLyrics
 
             Loaded += (s, e) =>
             {
+                if (!_demo) EnsureNowPlaying();
                 CreateTray();
                 ApplyStartupPosition();
                 _settingsButton = new SettingsButtonWindow(this) { Owner = this };
@@ -169,10 +170,42 @@ namespace WhaleLyrics
             Closed += (s, e) => Cleanup();
         }
 
+        private static void EnsureNowPlaying()
+        {
+            try
+            {
+                if (Process.GetProcessesByName("Now Playing").Length > 0
+                    || Process.GetProcessesByName("NowPlayingService").Length > 0)
+                    return;
+
+                string[] candidates =
+                {
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Now Playing", "Now Playing.exe"),
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Now Playing", "Now Playing.exe"),
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Now Playing", "Now Playing.exe")
+                };
+
+                foreach (string exe in candidates.Distinct())
+                {
+                    if (!File.Exists(exe)) continue;
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = exe,
+                        WorkingDirectory = Path.GetDirectoryName(exe),
+                        UseShellExecute = true
+                    });
+                    return;
+                }
+            }
+            catch
+            {
+                // Now Playing 是可选增强；启动失败不阻塞歌词主程序。
+            }
+        }
+
         private void MakeClickThrough()
         {
-            ApplyWindowStyle();
-        }
+            ApplyWindowStyle();        }
 
         private void OnDisplaySettingsChanged(object sender, EventArgs e)
         {
