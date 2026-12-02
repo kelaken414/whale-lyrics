@@ -52,6 +52,7 @@ namespace WhaleLyrics
         private DateTime _lineShownAt = DateTime.MinValue;
         private double _offset;
         private double _positionBase;
+        private double _lastMediaPosition = -1;
         private bool _playing;
         private bool _polling;
         private int _loadGeneration;
@@ -660,6 +661,7 @@ namespace WhaleLyrics
                 _artist = info.Artist;
                 _offset = GetSongOffset(newKey);
                 _positionBase = 0;
+                _lastMediaPosition = -1;
                 _clock.Reset();
                 _lineIndex = -1;
                 _lineShownAt = DateTime.MinValue;
@@ -682,12 +684,28 @@ namespace WhaleLyrics
             {
                 if (info.HasPosition)
                 {
+                    // 单曲循环 / 手动回到开头：播放位置大幅回跳时，不能只修正 base，
+                    // 还必须丢掉上一轮的最后一句和字粒状态，否则会停在结尾。
+                    bool rewound = !trackChanged && _lastMediaPosition >= 0
+                                   && info.Position + 2.0 < _lastMediaPosition;
+                    if (rewound)
+                    {
+                        _positionBase = info.Position;
+                        _clock.Restart();
+                        _lineIndex = -1;
+                        _lineShownAt = DateTime.MinValue;
+                        _lineProgress = 0;
+                        _chars.Clear();
+                        _transChars.Clear();
+                        _particles.Clear();
+                    }
+
                     if (trackChanged)
                     {
                         _positionBase = info.Position;
                         _clock.Restart();
                     }
-                    else
+                    else if (!rewound)
                     {
                         double expected = _positionBase + _clock.Elapsed.TotalSeconds + _offset;
                         double delta = info.Position - expected;
@@ -701,6 +719,7 @@ namespace WhaleLyrics
                             _clock.Start();
                         }
                     }
+                    _lastMediaPosition = info.Position;
                 }
                 else if (!_clock.IsRunning)
                 {
