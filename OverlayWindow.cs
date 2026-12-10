@@ -154,6 +154,7 @@ namespace WhaleLyrics
             {
                 if (!_demo) EnsureNowPlaying();
                 CreateTray();
+                NexBoxClient.StartPresence();
                 ApplyStartupPosition();
                 _settingsButton = new SettingsButtonWindow(this) { Owner = this };
                 _settingsButton.Show();
@@ -2039,6 +2040,7 @@ namespace WhaleLyrics
             _mediaTimer.Stop();
             _peakTimer.Stop();
             _screenTimer.Stop();
+            NexBoxClient.StopPresence();
             try
             {
                 SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;

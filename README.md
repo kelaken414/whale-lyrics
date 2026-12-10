@@ -10,7 +10,7 @@ Windows 桌面透明歌词层，给酷狗 PC 版用。不改酷狗、不注入�
 2. 右键鲸词托盘 → **时间轴 → 连接 NexBox（自动发现）**。
 3. 鲸词会通过 UDP 45689 自动找到 NexBox 的本地端口，并发送配对请求。
 4. 在 NexBox 的「配对请求」里点 **允许**（不需要配对码）。
-5. 成功后自动保存 token；之后只读 NexBox 的 `music.state`。
+5. 成功后自动保存 token；之后只读 NexBox 的 `music.state`，并保持一个只读 WebSocket 心跳让 NexBox 设备列表显示「在线」。
 6. 如果 NexBox 不在或没有用它的播放器，鲸词会自动回退到原来的 Now Playing / SMTC。
 7. 如果在 NexBox 里删除了鲸词设备：托盘 → **时间轴 → 重新配对 NexBox（清除旧 token）**，再点一次允许即可，不用退后台。
 

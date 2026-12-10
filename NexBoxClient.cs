@@ -5,8 +5,11 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 namespace WhaleLyrics
@@ -35,6 +38,9 @@ namespace WhaleLyrics
         private static DateTime _lastPairAttempt = DateTime.MinValue;
         private static DateTime _disabledUntil = DateTime.MinValue;
         private static bool _pairingLost;
+        private static readonly object PresenceLock = new object();
+        private static CancellationTokenSource _presenceCts;
+        private static Task _presenceTask;
 
         /// <summary>当前 token 被 NexBox 拒绝（设备被删/撤销）时为 true。</summary>
         public static bool PairingLost { get { return _pairingLost; } }
@@ -93,6 +99,73 @@ namespace WhaleLyrics
                 _disabledUntil = DateTime.MinValue;
             }
             catch { }
+        }
+
+        /// <summary>
+        /// 保持一个只读 WebSocket 连接，让 NexBox 的已配对设备显示「在线」。
+        /// 不消费状态/歌词，播放仍由 music.state HTTP 轮询负责。
+        /// </summary>
+        public static void StartPresence()
+        {
+            lock (PresenceLock)
+            {
+                if (_presenceTask != null && !_presenceTask.IsCompleted) return;
+                _presenceCts = new CancellationTokenSource();
+                var ct = _presenceCts.Token;
+                _presenceTask = Task.Run(() => PresenceLoop(ct));
+            }
+        }
+
+        public static void StopPresence()
+        {
+            lock (PresenceLock)
+            {
+                try { if (_presenceCts != null) _presenceCts.Cancel(); } catch { }
+                _presenceCts = null;
+                _presenceTask = null;
+            }
+        }
+
+        private static async Task PresenceLoop(CancellationToken ct)
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    var cfg = LoadConfig();
+                    if (cfg == null || string.IsNullOrWhiteSpace(cfg.Url) ||
+                        string.IsNullOrWhiteSpace(cfg.Token) || !IsAllowedHost(cfg.Url))
+                    {
+                        await Task.Delay(5000, ct).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    string wsUrl = cfg.Url.TrimEnd('/')
+                        .Replace("https://", "wss://")
+                        .Replace("http://", "ws://")
+                        + "/api/ws?token=" + Uri.EscapeDataString(cfg.Token);
+
+                    using (var ws = new ClientWebSocket())
+                    {
+                        ws.Options.Proxy = null;
+                        await ws.ConnectAsync(new Uri(wsUrl), ct).ConfigureAwait(false);
+                        var buffer = new byte[4096];
+                        while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
+                        {
+                            var result = await ws.ReceiveAsync(
+                                new ArraySegment<byte>(buffer), ct).ConfigureAwait(false);
+                            if (result.MessageType == WebSocketMessageType.Close) break;
+                        }
+                    }
+                }
+                catch
+                {
+                    // 配对失效/端口变化/NexBox 重启：稍后重连；HTTP 侧会负责提示。
+                }
+
+                try { await Task.Delay(4000, ct).ConfigureAwait(false); }
+                catch { break; }
+            }
         }
 
         /// <summary>检查现有 token 是否还能用；401 时标记 PairingLost。</summary>
