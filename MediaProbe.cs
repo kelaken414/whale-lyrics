@@ -26,6 +26,10 @@ namespace WhaleLyrics
         {
             try
             {
+                // NexBox 自带播放器有精确位置；优先它，失败再退回 Now Playing / SMTC。
+                var nexBox = NexBoxClient.TryRead();
+                if (nexBox != null && nexBox.HasPosition) return nexBox;
+
                 var nowPlaying = NowPlayingClient.TryRead();
                 if (nowPlaying != null && nowPlaying.HasPosition) return nowPlaying;
 

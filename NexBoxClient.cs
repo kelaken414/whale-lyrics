@@ -1,0 +1,249 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Text;
+using System.Web.Script.Serialization;
+
+namespace WhaleLyrics
+{
+    /// <summary>
+    /// 从 NexBox 的本地 Remote Access API 读取它自带播放器的精确状态。
+    /// 只读 music.state；不复制 NexBox 的 GPL 代码，也不接触酷狗账号。
+    ///
+    /// 配置文件（exe 同目录）nexbox.json：
+    ///   { "url": "http://127.0.0.1:12345", "pair_code": "123456" }
+    /// 首次运行会用 pair_code 配对，成功后写入 token。
+    /// </summary>
+    public static class NexBoxClient
+    {
+        private sealed class Config
+        {
+            public string Url = "";
+            public string Token = "";
+            public string PairCode = "";
+            public string DeviceUid = "";
+        }
+
+        private static readonly object Sync = new object();
+        private static Config _config;
+        private static DateTime _configReadAt = DateTime.MinValue;
+        private static DateTime _lastPairAttempt = DateTime.MinValue;
+        private static DateTime _disabledUntil = DateTime.MinValue;
+
+        private static string ConfigPath
+        {
+            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "nexbox.json"); }
+        }
+
+        public static MediaInfo TryRead()
+        {
+            try
+            {
+                if (DateTime.Now < _disabledUntil) return null;
+                var cfg = LoadConfig();
+                if (cfg == null || string.IsNullOrWhiteSpace(cfg.Url)) return null;
+                if (!IsAllowedHost(cfg.Url)) return null;
+                if (string.IsNullOrWhiteSpace(cfg.Token))
+                {
+                    if (!TryPair(cfg)) return null;
+                }
+
+                var state = QueryState(cfg);
+                if (state == null) return null;
+
+                string source = GetString(state, "source");
+                if (!string.Equals(source, "app", StringComparison.OrdinalIgnoreCase)) return null;
+
+                string title = GetString(state, "title").Trim();
+                if (title.Length == 0) return null;
+
+                double positionMs = GetDouble(state, "positionMs");
+                double durationMs = GetDouble(state, "durationMs");
+                _disabledUntil = DateTime.MinValue;
+                return new MediaInfo
+                {
+                    HasSession = true,
+                    App = "NexBox",
+                    Title = title,
+                    Artist = GetString(state, "artist"),
+                    Playing = GetBool(state, "playing"),
+                    HasPosition = positionMs >= 0,
+                    Position = Math.Max(0, positionMs / 1000.0),
+                    HasDuration = durationMs > 0,
+                    Duration = Math.Max(0, durationMs / 1000.0),
+                    RepeatMode = ""
+                };
+            }
+            catch
+            {
+                // NexBox 未开或端口变了：短暂退避，避免每 150ms 卡一次 HTTP 超时。
+                _disabledUntil = DateTime.Now.AddSeconds(3);
+                return null;
+            }
+        }
+
+        private static Config LoadConfig()
+        {
+            lock (Sync)
+            {
+                if (_config != null && (DateTime.Now - _configReadAt).TotalSeconds < 5)
+                    return _config;
+
+                _configReadAt = DateTime.Now;
+                _config = null;
+                try
+                {
+                    if (!File.Exists(ConfigPath)) return null;
+                    var ser = new JavaScriptSerializer();
+                    var root = ser.Deserialize<Dictionary<string, object>>(File.ReadAllText(ConfigPath, Encoding.UTF8));
+                    if (root == null) return null;
+                    var cfg = new Config
+                    {
+                        Url = GetString(root, "url").Trim().TrimEnd('/'),
+                        Token = GetString(root, "token").Trim(),
+                        PairCode = GetString(root, "pair_code").Trim(),
+                        DeviceUid = GetString(root, "device_uid").Trim()
+                    };
+                    if (cfg.DeviceUid.Length == 0)
+                        cfg.DeviceUid = Environment.MachineName + "-whale-lyrics";
+                    _config = cfg;
+                    return cfg;
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+        }
+
+        private static bool IsAllowedHost(string url)
+        {
+            Uri uri;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out uri)) return false;
+            if (uri.Scheme != "http") return false;
+            if (uri.IsLoopback) return true;
+            string host = uri.Host;
+            if (host.StartsWith("10.") || host.StartsWith("192.168.") || host.StartsWith("127.")) return true;
+            if (host.StartsWith("172."))
+            {
+                int second;
+                var parts = host.Split('.');
+                if (parts.Length == 4 && int.TryParse(parts[1], out second) && second >= 16 && second <= 31) return true;
+            }
+            return false;
+        }
+
+        private static bool TryPair(Config cfg)
+        {
+            lock (Sync)
+            {
+                if ((DateTime.Now - _lastPairAttempt).TotalSeconds < 10) return false;
+                _lastPairAttempt = DateTime.Now;
+                try
+                {
+                    var payload = new Dictionary<string, object>
+                    {
+                        { "code", cfg.PairCode },
+                        { "device_name", "鲸词桌面歌词" },
+                        { "device_uid", cfg.DeviceUid }
+                    };
+                    var root = PostJson(cfg.Url + "/api/pair", payload, null, 5000);
+                    if (!GetBool(root, "ok")) return false;
+                    var data = GetDict(root, "data");
+                    string token = GetString(data, "token");
+                    if (token.Length == 0) return false;
+
+                    cfg.Token = token;
+                    SaveConfig(cfg);
+                    return true;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+        }
+
+        private static Dictionary<string, object> QueryState(Config cfg)
+        {
+            var payload = new Dictionary<string, object> { { "key", "music.state" } };
+            var root = PostJson(cfg.Url + "/api/query", payload, cfg.Token, 700);
+            if (!GetBool(root, "ok")) return null;
+            return GetDict(root, "data");
+        }
+
+        private static void SaveConfig(Config cfg)
+        {
+            try
+            {
+                var obj = new Dictionary<string, object>
+                {
+                    { "url", cfg.Url },
+                    { "token", cfg.Token },
+                    { "device_uid", cfg.DeviceUid }
+                };
+                File.WriteAllText(ConfigPath,
+                    new JavaScriptSerializer().Serialize(obj), new UTF8Encoding(false));
+            }
+            catch
+            {
+            }
+        }
+
+        private static Dictionary<string, object> PostJson(
+            string url, Dictionary<string, object> payload, string token, int timeoutMs)
+        {
+            var ser = new JavaScriptSerializer();
+            byte[] body = Encoding.UTF8.GetBytes(ser.Serialize(payload));
+            var req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = "POST";
+            req.ContentType = "application/json; charset=utf-8";
+            req.Accept = "application/json";
+            req.Proxy = null;
+            req.Timeout = timeoutMs;
+            req.ReadWriteTimeout = timeoutMs;
+            if (!string.IsNullOrWhiteSpace(token))
+                req.Headers["Authorization"] = "Bearer " + token;
+            req.ContentLength = body.Length;
+            using (var stream = req.GetRequestStream())
+                stream.Write(body, 0, body.Length);
+            using (var response = (HttpWebResponse)req.GetResponse())
+            using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+                return ser.Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
+        }
+
+        private static Dictionary<string, object> GetDict(Dictionary<string, object> dict, string key)
+        {
+            object value;
+            return dict != null && dict.TryGetValue(key, out value)
+                ? value as Dictionary<string, object> : null;
+        }
+
+        private static string GetString(Dictionary<string, object> dict, string key)
+        {
+            object value;
+            return dict != null && dict.TryGetValue(key, out value) && value != null
+                ? Convert.ToString(value, CultureInfo.InvariantCulture) : "";
+        }
+
+        private static double GetDouble(Dictionary<string, object> dict, string key)
+        {
+            object value;
+            double result;
+            return dict != null && dict.TryGetValue(key, out value) && value != null
+                   && double.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture),
+                       NumberStyles.Float, CultureInfo.InvariantCulture, out result)
+                ? result : 0;
+        }
+
+        private static bool GetBool(Dictionary<string, object> dict, string key)
+        {
+            object value;
+            if (dict == null || !dict.TryGetValue(key, out value) || value == null) return false;
+            bool result;
+            return bool.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), out result) && result;
+        }
+    }
+}
