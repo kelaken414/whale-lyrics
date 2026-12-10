@@ -12,6 +12,7 @@ Windows 桌面透明歌词层，给酷狗 PC 版用。不改酷狗、不注入�
 4. 在 NexBox 的「配对请求」里点 **允许**（不需要配对码）。
 5. 成功后自动保存 token；之后只读 NexBox 的 `music.state`。
 6. 如果 NexBox 不在或没有用它的播放器，鲸词会自动回退到原来的 Now Playing / SMTC。
+7. 如果在 NexBox 里删除了鲸词设备：托盘 → **时间轴 → 重新配对 NexBox（清除旧 token）**，再点一次允许即可，不用退后台。
 
 也可以手动写程序目录的 `nexbox.json`（`nexbox.json.example` 是模板）：
 

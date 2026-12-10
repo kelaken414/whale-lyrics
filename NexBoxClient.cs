@@ -34,6 +34,18 @@ namespace WhaleLyrics
         private static DateTime _configReadAt = DateTime.MinValue;
         private static DateTime _lastPairAttempt = DateTime.MinValue;
         private static DateTime _disabledUntil = DateTime.MinValue;
+        private static bool _pairingLost;
+
+        /// <summary>当前 token 被 NexBox 拒绝（设备被删/撤销）时为 true。</summary>
+        public static bool PairingLost { get { return _pairingLost; } }
+
+        private static bool IsUnauthorized(Exception ex)
+        {
+            var web = ex as WebException;
+            if (web == null || web.Response == null) return false;
+            var resp = web.Response as HttpWebResponse;
+            return resp != null && resp.StatusCode == HttpStatusCode.Unauthorized;
+        }
 
         private static string ConfigPath
         {
@@ -78,6 +90,64 @@ namespace WhaleLyrics
                 SaveConfig(cfg);
                 _config = cfg;
                 _configReadAt = DateTime.Now;
+                _disabledUntil = DateTime.MinValue;
+            }
+            catch { }
+        }
+
+        /// <summary>检查现有 token 是否还能用；401 时标记 PairingLost。</summary>
+        public static bool CheckPairing(out string error)
+        {
+            error = "";
+            try
+            {
+                var cfg = LoadConfig();
+                if (cfg == null || string.IsNullOrWhiteSpace(cfg.Url) ||
+                    string.IsNullOrWhiteSpace(cfg.Token))
+                {
+                    error = "尚未配对";
+                    return false;
+                }
+                if (!IsAllowedHost(cfg.Url))
+                {
+                    error = "地址不是本机/局域网";
+                    return false;
+                }
+                var root = PostJson(cfg.Url + "/api/query",
+                    new Dictionary<string, object> { { "key", "music.state" } },
+                    cfg.Token, 5000);
+                bool ok = GetBool(root, "ok");
+                if (ok) _pairingLost = false;
+                else { _pairingLost = true; error = "NexBox 拒绝了当前设备"; }
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                if (IsUnauthorized(ex))
+                {
+                    _pairingLost = true;
+                    error = "配对已失效，请重新配对";
+                }
+                else
+                {
+                    error = ex.Message;
+                }
+                return false;
+            }
+        }
+
+        /// <summary>清掉旧 token，保留 URL/设备身份，供重新配对使用。</summary>
+        public static void ClearToken()
+        {
+            try
+            {
+                var cfg = LoadConfig();
+                if (cfg == null) return;
+                cfg.Token = "";
+                SaveConfig(cfg);
+                _config = cfg;
+                _configReadAt = DateTime.Now;
+                _pairingLost = false;
                 _disabledUntil = DateTime.MinValue;
             }
             catch { }
@@ -239,6 +309,7 @@ namespace WhaleLyrics
                 SaveConfig(cfg);
                 _config = cfg;
                 _configReadAt = DateTime.Now;
+                _pairingLost = false;
                 _disabledUntil = DateTime.MinValue;
                 return true;
             }
@@ -296,6 +367,7 @@ namespace WhaleLyrics
                         SaveConfig(cfg);
                         _config = cfg;
                         _configReadAt = DateTime.Now;
+                        _pairingLost = false;
                         _disabledUntil = DateTime.MinValue;
                         return true;
                     }
@@ -371,8 +443,9 @@ namespace WhaleLyrics
                 result.Sort((a, b) => a.Time.CompareTo(b.Time));
                 return result.Count > 0 ? result : null;
             }
-            catch
+            catch (Exception ex)
             {
+                if (IsUnauthorized(ex)) _pairingLost = true;
                 return null;
             }
         }
@@ -418,6 +491,7 @@ namespace WhaleLyrics
 
                 double positionMs = GetDouble(state, "positionMs");
                 double durationMs = GetDouble(state, "durationMs");
+                _pairingLost = false;
                 _disabledUntil = DateTime.MinValue;
                 return new MediaInfo
                 {
@@ -433,8 +507,9 @@ namespace WhaleLyrics
                     RepeatMode = ""
                 };
             }
-            catch
+            catch (Exception ex)
             {
+                if (IsUnauthorized(ex)) _pairingLost = true;
                 // NexBox 未开或端口变了：短暂退避，避免每 150ms 卡一次 HTTP 超时。
                 _disabledUntil = DateTime.Now.AddSeconds(3);
                 return null;
@@ -514,6 +589,7 @@ namespace WhaleLyrics
 
                     cfg.Token = token;
                     SaveConfig(cfg);
+                    _pairingLost = false;
                     return true;
                 }
                 catch

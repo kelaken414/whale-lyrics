@@ -61,6 +61,7 @@ namespace WhaleLyrics
         private bool _loadingLyrics;
         private DateTime _lastLyricAttempt = DateTime.MinValue;
         private int _lyricAttempts;
+        private bool _nexBoxPairingWarned;
         private int _particleMode; // 0 dust, 1 shard, 2 ripple
         private int _theme;        // 0 warm, 1 cool, 2 sakura
         private int _speed = 1;    // 0 fast, 1 slow, 2 slower
@@ -669,6 +670,15 @@ namespace WhaleLyrics
             Task.Run(() => MediaProbe.Read()).ContinueWith(task =>
             {
                 _polling = false;
+                if (NexBoxClient.PairingLost && !_nexBoxPairingWarned)
+                {
+                    _nexBoxPairingWarned = true;
+                    Dispatcher.BeginInvoke(new Action(WarnNexBoxPairingLost));
+                }
+                else if (!NexBoxClient.PairingLost)
+                {
+                    _nexBoxPairingWarned = false;
+                }
                 if (task.IsFaulted || task.Result == null) return;
                 Dispatcher.BeginInvoke(new Action(() => ApplyMedia(task.Result)));
             });
@@ -1700,7 +1710,26 @@ namespace WhaleLyrics
             }
         }
 
+        private void WarnNexBoxPairingLost()
+        {
+            _status = "NexBox 配对已失效 · 右键托盘重新配对";
+            InvalidateVisual();
+            try
+            {
+                if (_tray != null)
+                    _tray.ShowBalloonTip(5000, "鲸词 · NexBox",
+                        "NexBox 里的配对被删除了。右键鲸词托盘 → 时间轴 → 重新配对 NexBox。",
+                        Forms.ToolTipIcon.Warning);
+            }
+            catch { }
+        }
+
         public async void ConnectNexBox()
+        {
+            await ConnectNexBox(false);
+        }
+
+        private async Task ConnectNexBox(bool forceRepair)
         {
             string url = NexBoxClient.DiscoverUrl();
             if (string.IsNullOrEmpty(url)) url = NexBoxClient.ConfiguredUrl;
@@ -1716,14 +1745,26 @@ namespace WhaleLyrics
 
             NexBoxClient.UpdateUrl(url);
 
-            if (NexBoxClient.HasToken)
+            if (forceRepair)
             {
+                NexBoxClient.ClearToken();
+            }
+            else if (NexBoxClient.HasToken)
+            {
+                string checkError;
+                if (NexBoxClient.CheckPairing(out checkError))
+                {
+                    MessageBox.Show(
+                        "已找到 NexBox：\n" + url + "\n\n"
+                        + "当前设备配对有效，不需要重新配对。",
+                        "鲸词 · NexBox", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                NexBoxClient.ClearToken();
                 MessageBox.Show(
-                    "已找到 NexBox：\n" + url + "\n\n"
-                    + "这个地址已经配对过，不需要重复配对。\n"
-                    + "如果仍没有歌词/进度，请确认 NexBox 正在用它自己的播放器放歌。",
-                    "鲸词 · NexBox", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
+                    "NexBox 配对已失效（" + checkError + "）。\n\n"
+                    + "已清除旧 token，现在开始重新配对。",
+                    "鲸词 · NexBox", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
 
             MessageBox.Show(
@@ -1862,6 +1903,9 @@ namespace WhaleLyrics
             var connectNexBox = new Forms.ToolStripMenuItem("连接 NexBox（自动发现）");
             connectNexBox.Click += (s, e) => ConnectNexBox();
             timeline.DropDownItems.Add(connectNexBox);
+            var repairNexBox = new Forms.ToolStripMenuItem("重新配对 NexBox（清除旧 token）");
+            repairNexBox.Click += async (s, e) => await ConnectNexBox(true);
+            timeline.DropDownItems.Add(repairNexBox);
             menu.Items.Add(timeline);
 
             var drag = new Forms.ToolStripMenuItem("移动歌词层（开/关）");
