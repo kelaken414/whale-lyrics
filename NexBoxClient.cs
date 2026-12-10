@@ -1,10 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
 namespace WhaleLyrics
@@ -38,11 +40,62 @@ namespace WhaleLyrics
             get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "nexbox.json"); }
         }
 
+        public static string ConfiguredUrl
+        {
+            get
+            {
+                try
+                {
+                    var cfg = LoadConfig();
+                    return cfg == null ? "" : (cfg.Url ?? "");
+                }
+                catch { return ""; }
+            }
+        }
+
+        public static bool HasToken
+        {
+            get
+            {
+                try
+                {
+                    var cfg = LoadConfig();
+                    return cfg != null && !string.IsNullOrWhiteSpace(cfg.Token);
+                }
+                catch { return false; }
+            }
+        }
+
+        /// <summary>发现端口变化后更新 URL，保留原 token 和设备身份。</summary>
+        public static void UpdateUrl(string url)
+        {
+            try
+            {
+                var cfg = LoadConfig();
+                if (cfg == null || string.IsNullOrWhiteSpace(url)) return;
+                if (string.Equals(cfg.Url, url, StringComparison.OrdinalIgnoreCase)) return;
+                cfg.Url = url.TrimEnd('/');
+                SaveConfig(cfg);
+                _config = cfg;
+                _configReadAt = DateTime.Now;
+                _disabledUntil = DateTime.MinValue;
+            }
+            catch { }
+        }
+
         /// <summary>
         /// 通过 NexBox 固定的 UDP 45689 发现本机控制端口。
+        /// UDP 应答器没起来时，退回按 NexBox 进程的 TCP 监听端口找。
         /// 返回 http://127.0.0.1:端口；发现失败返回空串。
         /// </summary>
         public static string DiscoverUrl()
+        {
+            string url = DiscoverByUdp();
+            if (!string.IsNullOrEmpty(url)) return url;
+            return DiscoverByProcess();
+        }
+
+        private static string DiscoverByUdp()
         {
             try
             {
@@ -78,6 +131,72 @@ namespace WhaleLyrics
             {
                 return "";
             }
+        }
+
+        /// <summary>
+        /// 从 netstat -ano 里找 NexBox 进程的 LISTENING 端口，再验证 /api/info。
+        /// 只用于 UDP 发现失败时，避免 NexBox 重启换端口后鲸词失联。
+        /// </summary>
+        private static string DiscoverByProcess()
+        {
+            try
+            {
+                var pids = new HashSet<int>();
+                foreach (var p in Process.GetProcesses())
+                {
+                    try
+                    {
+                        if (p.ProcessName.IndexOf("nexbox", StringComparison.OrdinalIgnoreCase) >= 0)
+                            pids.Add(p.Id);
+                    }
+                    catch { }
+                }
+                if (pids.Count == 0) return "";
+
+                var psi = new ProcessStartInfo("netstat.exe", "-ano -p tcp")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true
+                };
+                using (var proc = Process.Start(psi))
+                {
+                    if (proc == null) return "";
+                    string output = proc.StandardOutput.ReadToEnd();
+                    proc.WaitForExit(3000);
+
+                    foreach (string raw in output.Replace("\r\n", "\n").Split('\n'))
+                    {
+                        string line = raw.Trim();
+                        if (!line.StartsWith("TCP", StringComparison.OrdinalIgnoreCase)) continue;
+                        var m = Regex.Match(line,
+                            @"^TCP\s+\S+:(\d+)\s+\S+\s+\S+\s+(\d+)\s*$",
+                            RegexOptions.IgnoreCase);
+                        if (!m.Success) continue;
+                        int pid, port;
+                        if (!int.TryParse(m.Groups[2].Value, out pid) || !pids.Contains(pid)) continue;
+                        if (!int.TryParse(m.Groups[1].Value, out port) || port <= 0 || port > 65535) continue;
+
+                        string url = "http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture);
+                        if (IsNexBoxInfo(url)) return url;
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        private static bool IsNexBoxInfo(string url)
+        {
+            try
+            {
+                var root = GetJson(url + "/api/info", 1200);
+                if (!GetBool(root, "ok")) return false;
+                var data = GetDict(root, "data");
+                return string.Equals(GetString(data, "service"), "nexbox",
+                    StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
         }
 
         /// <summary>用 NexBox 的 6 位配对码配对，并保存 token。</summary>

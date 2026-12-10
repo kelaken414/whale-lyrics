@@ -1703,12 +1703,25 @@ namespace WhaleLyrics
         public async void ConnectNexBox()
         {
             string url = NexBoxClient.DiscoverUrl();
+            if (string.IsNullOrEmpty(url)) url = NexBoxClient.ConfiguredUrl;
             if (string.IsNullOrEmpty(url))
             {
                 MessageBox.Show(
                     "没有发现 NexBox。\n\n"
                     + "请在 NexBox 里开启「手机控制 / 远程接入」，并保持 NexBox 运行。\n"
-                    + "鲸词会通过 UDP 45689 自动找它的本地端口。",
+                    + "鲸词会先试 UDP 45689，再按 NexBox 进程的监听端口查找。",
+                    "鲸词 · NexBox", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            NexBoxClient.UpdateUrl(url);
+
+            if (NexBoxClient.HasToken)
+            {
+                MessageBox.Show(
+                    "已找到 NexBox：\n" + url + "\n\n"
+                    + "这个地址已经配对过，不需要重复配对。\n"
+                    + "如果仍没有歌词/进度，请确认 NexBox 正在用它自己的播放器放歌。",
                     "鲸词 · NexBox", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
