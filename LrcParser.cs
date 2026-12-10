@@ -43,18 +43,59 @@ namespace WhaleLyrics
 
         public static List<LrcLine> Load(string title, string artist)
         {
-            var local = LoadLocal(title, artist);
+            string searchTitle = CleanTitle(title);
+            var local = LoadLocal(searchTitle, artist);
             if (local != null) return local;
 
             // NexBox 自带播放器的歌词：按歌曲 id 取的版本，比按标题搜网易云更准。
             var nexBox = NexBoxClient.TryGetLyrics(title, artist);
-            if (nexBox != null && nexBox.Count > 0) return nexBox;
+            if (nexBox != null && nexBox.Count > 0)
+                return AttachNeteaseTranslations(nexBox, searchTitle, artist);
 
-            var nowPlaying = NowPlayingClient.TryGetLyric(title, artist);
+            var nowPlaying = NowPlayingClient.TryGetLyric(searchTitle, artist);
             if (nowPlaying != null && nowPlaying.Count > 0) return nowPlaying;
-            var netease = FetchNetease(title, artist);
+            var netease = FetchNetease(searchTitle, artist);
             if (netease != null) return netease;
-            return FetchLrclib(title, artist);
+            return FetchLrclib(searchTitle, artist);
+        }
+
+        private static string CleanTitle(string title)
+        {
+            string value = (title ?? "").Trim();
+            value = Regex.Replace(value, @"\.(mp3|flac|m4a|wav|ogg|aac)$", "",
+                RegexOptions.IgnoreCase);
+            return value.Trim();
+        }
+
+        /// <summary>
+        /// NexBox 只给原文，网易云的 tlyric 有官方译文。
+        /// 按时间就近匹配，只补空翻译，不覆盖已有译文。
+        /// </summary>
+        private static List<LrcLine> AttachNeteaseTranslations(
+            List<LrcLine> lines, string title, string artist)
+        {
+            if (lines == null || lines.Count == 0 || string.IsNullOrWhiteSpace(title)) return lines;
+            var translated = FetchNetease(title, artist);
+            if (translated == null || translated.Count == 0) return lines;
+
+            foreach (var item in translated)
+            {
+                if (string.IsNullOrWhiteSpace(item.Translation)) continue;
+                LrcLine best = null;
+                double bestGap = 0.8;
+                foreach (var line in lines)
+                {
+                    double gap = Math.Abs(line.Time - item.Time);
+                    if (gap < bestGap)
+                    {
+                        bestGap = gap;
+                        best = line;
+                    }
+                }
+                if (best != null && string.IsNullOrEmpty(best.Translation))
+                    best.Translation = item.Translation;
+            }
+            return lines;
         }
 
         public static List<LrcLine> Demo()
