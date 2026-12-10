@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -1700,6 +1700,41 @@ namespace WhaleLyrics
             }
         }
 
+        public void ConnectNexBox()
+        {
+            string url = NexBoxClient.DiscoverUrl();
+            if (string.IsNullOrEmpty(url))
+            {
+                MessageBox.Show(
+                    "没有发现 NexBox。\n\n"
+                    + "请在 NexBox 里开启「手机控制 / 远程接入」，并保持 NexBox 运行。\n"
+                    + "鲸词会通过 UDP 45689 自动找它的本地端口。",
+                    "鲸词 · NexBox", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            string code = Microsoft.VisualBasic.Interaction.InputBox(
+                "已发现 NexBox：\n" + url + "\n\n请输入 NexBox 上显示的 6 位配对码：",
+                "连接 NexBox", "");
+            if (string.IsNullOrWhiteSpace(code)) return;
+
+            string error;
+            if (NexBoxClient.Pair(url, code.Trim(), out error))
+            {
+                MessageBox.Show(
+                    "NexBox 已连接。\n\n"
+                    + "用 NexBox 自带播放器放歌时，鲸词会优先读它的精确进度；"
+                    + "没有播放或 NexBox 离线时自动回退。",
+                    "鲸词 · NexBox", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            else
+            {
+                MessageBox.Show(
+                    "连接失败：" + error + "\n\n请确认配对码没有过期，并在 NexBox 里重新看一下。",
+                    "鲸词 · NexBox", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         public void OpenSettings()
         {
             ShowOverlay();
@@ -1801,6 +1836,9 @@ namespace WhaleLyrics
             var checkNowPlaying = new Forms.ToolStripMenuItem("检测 Now Playing 服务");
             checkNowPlaying.Click += (s, e) => CheckNowPlaying();
             timeline.DropDownItems.Add(checkNowPlaying);
+            var connectNexBox = new Forms.ToolStripMenuItem("连接 NexBox（自动发现）");
+            connectNexBox.Click += (s, e) => ConnectNexBox();
+            timeline.DropDownItems.Add(connectNexBox);
             menu.Items.Add(timeline);
 
             var drag = new Forms.ToolStripMenuItem("移动歌词层（开/关）");

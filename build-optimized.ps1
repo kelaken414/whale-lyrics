@@ -3,7 +3,8 @@ $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $fw  = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 $wpf = Join-Path $fw 'WPF'
-$out = Join-Path $dir '鲸词桌面歌词-优化版.exe'
+$out = Join-Path $dir 'whale-lyrics-build.exe'
+$outFinal = Join-Path $dir '鲸词桌面歌词-优化版.exe'
 
 $refs = @(
   (Join-Path $wpf 'PresentationFramework.dll'),
@@ -14,6 +15,7 @@ $refs = @(
   (Join-Path $fw  'System.Drawing.dll'),
   (Join-Path $fw  'System.Web.Extensions.dll'),
   (Join-Path $fw  'System.Core.dll'),
+  (Join-Path $fw  'Microsoft.VisualBasic.dll'),
   (Join-Path $fw  'System.Runtime.WindowsRuntime.dll'),
   (Join-Path $fw  'System.Runtime.dll'),
   'C:\Windows\System32\WinMetadata\Windows.Foundation.winmd',
@@ -29,5 +31,7 @@ foreach ($r in $refs) { $args += "/r:$r" }
 $args += $srcs
 & $csc @args
 if ($LASTEXITCODE -ne 0) { throw "编译失败，exit=$LASTEXITCODE" }
-Write-Host "已生成 $out"
+if (Test-Path $outFinal) { Remove-Item $outFinal -Force }
+Move-Item -LiteralPath $out -Destination $outFinal -Force
+Write-Host "已生成 $outFinal"
 

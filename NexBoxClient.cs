@@ -1,8 +1,9 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Web.Script.Serialization;
 
@@ -35,6 +36,98 @@ namespace WhaleLyrics
         private static string ConfigPath
         {
             get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "nexbox.json"); }
+        }
+
+        /// <summary>
+        /// 通过 NexBox 固定的 UDP 45689 发现本机控制端口。
+        /// 返回 http://127.0.0.1:端口；发现失败返回空串。
+        /// </summary>
+        public static string DiscoverUrl()
+        {
+            try
+            {
+                using (var udp = new UdpClient())
+                {
+                    udp.Client.ReceiveTimeout = 900;
+                    udp.EnableBroadcast = true;
+                    byte[] probe = Encoding.UTF8.GetBytes("nexbox.discover");
+                    var targets = new[]
+                    {
+                        new IPEndPoint(IPAddress.Loopback, 45689),
+                        new IPEndPoint(IPAddress.Broadcast, 45689)
+                    };
+                    foreach (var target in targets)
+                    {
+                        try { udp.Send(probe, probe.Length, target); } catch { }
+                    }
+
+                    var remote = new IPEndPoint(IPAddress.Any, 0);
+                    byte[] data = udp.Receive(ref remote);
+                    var ser = new JavaScriptSerializer();
+                    var root = ser.Deserialize<Dictionary<string, object>>(Encoding.UTF8.GetString(data));
+                    if (root == null) return "";
+                    if (!string.Equals(GetString(root, "service"), "nexbox",
+                            StringComparison.OrdinalIgnoreCase)) return "";
+                    int port;
+                    if (!int.TryParse(GetString(root, "tcpPort"), out port) || port <= 0 || port > 65535)
+                        return "";
+                    return "http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture);
+                }
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        /// <summary>用 NexBox 的 6 位配对码配对，并保存 token。</summary>
+        public static bool Pair(string url, string code, out string error)
+        {
+            error = "";
+            try
+            {
+                url = (url ?? "").Trim().TrimEnd('/');
+                code = (code ?? "").Trim();
+                if (code.Length == 0) { error = "配对码为空"; return false; }
+                if (!IsAllowedHost(url)) { error = "只允许本机或局域网地址"; return false; }
+
+                var cfg = new Config
+                {
+                    Url = url,
+                    PairCode = code,
+                    DeviceUid = Environment.MachineName + "-whale-lyrics"
+                };
+                var payload = new Dictionary<string, object>
+                {
+                    { "code", cfg.PairCode },
+                    { "device_name", "鲸词桌面歌词" },
+                    { "device_uid", cfg.DeviceUid }
+                };
+                var root = PostJson(cfg.Url + "/api/pair", payload, null, 5000);
+                if (!GetBool(root, "ok"))
+                {
+                    error = "NexBox 拒绝了配对码";
+                    return false;
+                }
+                var data = GetDict(root, "data");
+                string token = GetString(data, "token");
+                if (token.Length == 0)
+                {
+                    error = "NexBox 没有返回 token";
+                    return false;
+                }
+                cfg.Token = token;
+                SaveConfig(cfg);
+                _config = cfg;
+                _configReadAt = DateTime.Now;
+                _disabledUntil = DateTime.MinValue;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "连接失败：" + ex.Message;
+                return false;
+            }
         }
 
         public static MediaInfo TryRead()
