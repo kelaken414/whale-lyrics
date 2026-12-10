@@ -1700,7 +1700,7 @@ namespace WhaleLyrics
             }
         }
 
-        public void ConnectNexBox()
+        public async void ConnectNexBox()
         {
             string url = NexBoxClient.DiscoverUrl();
             if (string.IsNullOrEmpty(url))
@@ -1713,13 +1713,22 @@ namespace WhaleLyrics
                 return;
             }
 
-            string code = Microsoft.VisualBasic.Interaction.InputBox(
-                "已发现 NexBox：\n" + url + "\n\n请输入 NexBox 上显示的 6 位配对码：",
-                "连接 NexBox", "");
-            if (string.IsNullOrWhiteSpace(code)) return;
+            MessageBox.Show(
+                "已发现 NexBox：\n" + url + "\n\n"
+                + "鲸词正在发送配对请求。请切到 NexBox 的「手机远程连接」弹窗，"
+                + "在「配对请求」里点「允许」。",
+                "鲸词 · NexBox", MessageBoxButton.OK, MessageBoxImage.Information);
 
-            string error;
-            if (NexBoxClient.Pair(url, code.Trim(), out error))
+            string error = "";
+            bool ok = await Task.Run(() =>
+            {
+                string e;
+                bool result = NexBoxClient.PairByRequest(url, out e);
+                error = e;
+                return result;
+            });
+
+            if (ok)
             {
                 MessageBox.Show(
                     "NexBox 已连接。\n\n"
@@ -1730,7 +1739,8 @@ namespace WhaleLyrics
             else
             {
                 MessageBox.Show(
-                    "连接失败：" + error + "\n\n请确认配对码没有过期，并在 NexBox 里重新看一下。",
+                    "连接失败：" + error + "\n\n"
+                    + "如果 NexBox 里没有出现配对请求，请确认「手机远程连接」已开启。",
                     "鲸词 · NexBox", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }

@@ -6,18 +6,19 @@ Windows 桌面透明歌词层，给酷狗 PC 版用。不改酷狗、不注入�
 
 如果你用 NexBox 自带的音乐播放器放歌，可以让鲸词优先读 NexBox 的精确进度，避免 GSMTC 进度回跳。
 
-1. 在 NexBox 里开启「手机控制 / 远程接入」，保持 NexBox 运行。
+1. 在 NexBox 里开启「手机控制 / 远程接入」，并打开「手机远程连接」弹窗。
 2. 右键鲸词托盘 → **时间轴 → 连接 NexBox（自动发现）**。
-3. 鲸词会通过 UDP 45689 自动找到 NexBox 的本地端口；输入 NexBox 显示的 **6 位配对码**。
-4. 成功后自动保存 token；之后只读 NexBox 的 `music.state`。
-5. 如果 NexBox 不在或没有用它的播放器，鲸词会自动回退到原来的 Now Playing / SMTC。
+3. 鲸词会通过 UDP 45689 自动找到 NexBox 的本地端口，并发送配对请求。
+4. 在 NexBox 的「配对请求」里点 **允许**（不需要配对码）。
+5. 成功后自动保存 token；之后只读 NexBox 的 `music.state`。
+6. 如果 NexBox 不在或没有用它的播放器，鲸词会自动回退到原来的 Now Playing / SMTC。
 
 也可以手动写程序目录的 `nexbox.json`（`nexbox.json.example` 是模板）：
 
 ```json
 {
   "url": "http://127.0.0.1:端口",
-  "pair_code": "六位配对码"
+  "token": "配对后自动写入，一般不用手填"
 }
 ```
 

@@ -15,7 +15,6 @@ $refs = @(
   (Join-Path $fw  'System.Drawing.dll'),
   (Join-Path $fw  'System.Web.Extensions.dll'),
   (Join-Path $fw  'System.Core.dll'),
-  (Join-Path $fw  'Microsoft.VisualBasic.dll'),
   (Join-Path $fw  'System.Runtime.WindowsRuntime.dll'),
   (Join-Path $fw  'System.Runtime.dll'),
   'C:\Windows\System32\WinMetadata\Windows.Foundation.winmd',

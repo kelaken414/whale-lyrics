@@ -130,6 +130,78 @@ namespace WhaleLyrics
             }
         }
 
+        /// <summary>
+        /// 免配对码：向 NexBox 发配对请求，用户在 NexBox 弹窗里点「允许」。
+        /// 最长等 90 秒；批准后 token 只在同一 IP 轮询时下发。
+        /// </summary>
+        public static bool PairByRequest(string url, out string error)
+        {
+            error = "";
+            try
+            {
+                url = (url ?? "").Trim().TrimEnd('/');
+                if (!IsAllowedHost(url)) { error = "只允许本机或局域网地址"; return false; }
+
+                var cfg = new Config
+                {
+                    Url = url,
+                    DeviceUid = Environment.MachineName + "-whale-lyrics"
+                };
+                var request = PostJson(url + "/api/pair/request", new Dictionary<string, object>
+                {
+                    { "device_name", "鲸词桌面歌词" },
+                    { "device_uid", cfg.DeviceUid }
+                }, null, 5000);
+                if (!GetBool(request, "ok"))
+                {
+                    error = "NexBox 没有接受配对请求";
+                    return false;
+                }
+                var requestData = GetDict(request, "data");
+                string requestId = GetString(requestData, "requestId");
+                if (requestId.Length == 0) { error = "NexBox 没有返回请求 ID"; return false; }
+
+                DateTime deadline = DateTime.Now.AddSeconds(90);
+                while (DateTime.Now < deadline)
+                {
+                    System.Threading.Thread.Sleep(800);
+                    var statusRoot = GetJson(url + "/api/pair/request/" + Uri.EscapeDataString(requestId), 5000);
+                    if (!GetBool(statusRoot, "ok")) { error = "查询配对结果失败"; return false; }
+                    var statusData = GetDict(statusRoot, "data");
+                    string status = GetString(statusData, "status");
+                    if (string.Equals(status, "approved", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string token = GetString(statusData, "token");
+                        if (token.Length == 0) { error = "NexBox 批准了请求但没有返回 token"; return false; }
+                        cfg.Token = token;
+                        SaveConfig(cfg);
+                        _config = cfg;
+                        _configReadAt = DateTime.Now;
+                        _disabledUntil = DateTime.MinValue;
+                        return true;
+                    }
+                    if (string.Equals(status, "denied", StringComparison.OrdinalIgnoreCase))
+                    {
+                        error = "你拒绝了配对请求";
+                        return false;
+                    }
+                    if (string.Equals(status, "expired", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(status, "unknown", StringComparison.OrdinalIgnoreCase))
+                    {
+                        error = "配对请求已过期";
+                        return false;
+                    }
+                }
+                error = "等待允许超时（90 秒）";
+                return false;
+            }
+            catch (Exception ex)
+            {
+                error = "连接失败：" + ex.Message;
+                return false;
+            }
+        }
+
         public static MediaInfo TryRead()
         {
             try
@@ -305,6 +377,19 @@ namespace WhaleLyrics
             using (var response = (HttpWebResponse)req.GetResponse())
             using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
                 return ser.Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
+        }
+
+        private static Dictionary<string, object> GetJson(string url, int timeoutMs)
+        {
+            var req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = "GET";
+            req.Accept = "application/json";
+            req.Proxy = null;
+            req.Timeout = timeoutMs;
+            req.ReadWriteTimeout = timeoutMs;
+            using (var response = (HttpWebResponse)req.GetResponse())
+            using (var reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+                return new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
         }
 
         private static Dictionary<string, object> GetDict(Dictionary<string, object> dict, string key)
