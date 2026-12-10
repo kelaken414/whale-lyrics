@@ -83,8 +83,12 @@ Windows 桌面透明歌词层，给酷狗 PC 版用。不改酷狗、不注入�
 按顺序找：
 
 1. 程序目录下 `lyrics` 文件夹里的 `.lrc`（可放子目录）
-2. `lrclib.net`
-3. 网易云音乐公开接口
+2. NexBox 当前歌曲的 `music.lyrics`（连上 NexBox 后可用）
+3. Windows Now Playing / SMTC 提供的歌词
+4. 网易云音乐公开接口
+5. `lrclib.net`
+
+NexBox 这一路能解决「本地和网易云都搜不到、但 NexBox 里有歌词」的情况；只取行歌词，不处理逐字。
 
 本地歌词文件名尽量包含歌名或歌手，例如：
 

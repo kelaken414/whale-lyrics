@@ -202,6 +202,79 @@ namespace WhaleLyrics
             }
         }
 
+        /// <summary>
+        /// 读 NexBox 当前歌曲歌词（music.lyrics）。返回按时间排序的行；没有就返回 null。
+        /// 只取行歌词，不处理逐字/YRC。
+        /// </summary>
+        public static List<LrcLine> TryGetLyrics(string title, string artist)
+        {
+            try
+            {
+                var cfg = LoadConfig();
+                if (cfg == null || string.IsNullOrWhiteSpace(cfg.Url) || string.IsNullOrWhiteSpace(cfg.Token))
+                    return null;
+                if (!IsAllowedHost(cfg.Url)) return null;
+
+                var root = PostJson(cfg.Url + "/api/query",
+                    new Dictionary<string, object> { { "key", "music.lyrics" } },
+                    cfg.Token, 10000);
+                if (!GetBool(root, "ok")) return null;
+                var data = GetDict(root, "data");
+                if (data == null) return null;
+
+                // 只接受当前这首；避免 NexBox 还停在上一条状态时串歌词。
+                string remoteTitle = GetString(data, "title").Trim();
+                string remoteArtist = GetString(data, "artist").Trim();
+                if (remoteTitle.Length > 0 && !SameText(remoteTitle, title)) return null;
+                if (remoteArtist.Length > 0 && artist.Length > 0 && !SameText(remoteArtist, artist)) return null;
+
+                object rawLines;
+                if (!data.TryGetValue("lines", out rawLines)) return null;
+                var enumerable = rawLines as System.Collections.IEnumerable;
+                if (enumerable == null) return null;
+
+                var result = new List<LrcLine>();
+                foreach (var item in enumerable)
+                {
+                    var line = item as Dictionary<string, object>;
+                    if (line == null) continue;
+                    double timeMs = GetDouble(line, "timeMs");
+                    if (timeMs <= 0) timeMs = GetDouble(line, "time_ms");
+                    string text = GetString(line, "text").Trim();
+                    if (text.Length == 0) continue;
+                    result.Add(new LrcLine
+                    {
+                        Time = Math.Max(0, timeMs / 1000.0),
+                        Text = text,
+                        Translation = GetString(line, "translation").Trim()
+                    });
+                }
+                result.Sort((a, b) => a.Time.CompareTo(b.Time));
+                return result.Count > 0 ? result : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static bool SameText(string a, string b)
+        {
+            string na = NormalizeForMatch(a);
+            string nb = NormalizeForMatch(b);
+            if (na.Length == 0 || nb.Length == 0) return false;
+            return na == nb || na.Contains(nb) || nb.Contains(na);
+        }
+
+        private static string NormalizeForMatch(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return "";
+            var sb = new StringBuilder();
+            foreach (char c in value.ToLowerInvariant())
+                if (char.IsLetterOrDigit(c)) sb.Append(c);
+            return sb.ToString();
+        }
+
         public static MediaInfo TryRead()
         {
             try

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -43,10 +43,15 @@ namespace WhaleLyrics
 
         public static List<LrcLine> Load(string title, string artist)
         {
-            var nowPlaying = NowPlayingClient.TryGetLyric(title, artist);
-            if (nowPlaying != null && nowPlaying.Count > 0) return nowPlaying;
             var local = LoadLocal(title, artist);
             if (local != null) return local;
+
+            // NexBox 自带播放器的歌词：按歌曲 id 取的版本，比按标题搜网易云更准。
+            var nexBox = NexBoxClient.TryGetLyrics(title, artist);
+            if (nexBox != null && nexBox.Count > 0) return nexBox;
+
+            var nowPlaying = NowPlayingClient.TryGetLyric(title, artist);
+            if (nowPlaying != null && nowPlaying.Count > 0) return nowPlaying;
             var netease = FetchNetease(title, artist);
             if (netease != null) return netease;
             return FetchLrclib(title, artist);
