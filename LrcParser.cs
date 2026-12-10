@@ -47,15 +47,17 @@ namespace WhaleLyrics
             var local = LoadLocal(searchTitle, artist);
             if (local != null) return local;
 
-            // NexBox 自带播放器的歌词：按歌曲 id 取的版本，比按标题搜网易云更准。
+            // 优先按当前歌名/歌手查网易云：NexBox 的歌词缓存偶尔会串上一首。
+            var netease = FetchNetease(searchTitle, artist);
+            if (netease != null && netease.Count > 0) return netease;
+
+            // 网易云没有时，再用 NexBox 当前播放的歌词兜底。
             var nexBox = NexBoxClient.TryGetLyrics(title, artist);
             if (nexBox != null && nexBox.Count > 0)
                 return AttachNeteaseTranslations(nexBox, searchTitle, artist);
 
             var nowPlaying = NowPlayingClient.TryGetLyric(searchTitle, artist);
             if (nowPlaying != null && nowPlaying.Count > 0) return nowPlaying;
-            var netease = FetchNetease(searchTitle, artist);
-            if (netease != null) return netease;
             return FetchLrclib(searchTitle, artist);
         }
 
