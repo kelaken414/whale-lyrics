@@ -62,6 +62,7 @@ namespace WhaleLyrics
         private DateTime _lastLyricAttempt = DateTime.MinValue;
         private int _lyricAttempts;
         private bool _nexBoxPairingWarned;
+        private bool _forceFreshLyrics;
         private int _particleMode; // 0 dust, 1 shard, 2 ripple
         private int _theme;        // 0 warm, 1 cool, 2 sakura
         private int _speed = 1;    // 0 fast, 1 slow, 2 slower
@@ -822,8 +823,10 @@ namespace WhaleLyrics
             _lastLyricAttempt = DateTime.Now;
             string title = _title;
             string artist = _artist;
+            bool forceFresh = _forceFreshLyrics;
+            _forceFreshLyrics = false;
             int gen = ++_loadGeneration;
-            Task.Run(() => LrcLoader.Load(title, artist)).ContinueWith(task =>
+            Task.Run(() => LrcLoader.Load(title, artist, forceFresh)).ContinueWith(task =>
             {
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
@@ -1965,6 +1968,9 @@ namespace WhaleLyrics
             var reload = new Forms.ToolStripMenuItem("重新加载歌词");
             reload.Click += (s, e) => ReloadLyrics();
             menu.Items.Add(reload);
+            var reloadCache = new Forms.ToolStripMenuItem("重新加载歌词（清缓存）");
+            reloadCache.Click += (s, e) => ReloadLyrics(true);
+            menu.Items.Add(reloadCache);
 
             menu.Items.Add(new Forms.ToolStripSeparator());
             var exit = new Forms.ToolStripMenuItem("退出鲸词");
@@ -2023,14 +2029,15 @@ namespace WhaleLyrics
             InvalidateVisual();
         }
 
-        private void ReloadLyrics()
+        private void ReloadLyrics(bool forceFresh = false)
         {
             if (string.IsNullOrWhiteSpace(_title)) return;
             _lineIndex = -1;
             _lyrics = null;
             _lyricAttempts = 0;
             _loadingLyrics = false;
-            _status = "正在重新找歌词…";
+            _forceFreshLyrics = forceFresh;
+            _status = forceFresh ? "正在清缓存并重新找歌词…" : "正在重新找歌词…";
             LoadLyricsForTrack();
         }
 

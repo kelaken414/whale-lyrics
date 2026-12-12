@@ -41,7 +41,7 @@ namespace WhaleLyrics
             @"^\s*(作词|作曲|编曲|制作人|词|曲|混音|母带|和声|录音|原唱|演唱|Producer|Composer|Lyricist|Arranger|Mixing|Mastering|Guitar|Bass|Drums|Piano|Strings)\b[^:：]{0,28}[:：]",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-        public static List<LrcLine> Load(string title, string artist)
+        public static List<LrcLine> Load(string title, string artist, bool forceFresh = false)
         {
             string searchTitle = CleanTitle(title);
             var local = LoadLocal(searchTitle, artist);
@@ -51,10 +51,13 @@ namespace WhaleLyrics
             var netease = FetchNetease(searchTitle, artist);
             if (netease != null && netease.Count > 0) return netease;
 
-            // 网易云没有时，再用 NexBox 当前播放的歌词兜底。
-            var nexBox = NexBoxClient.TryGetLyrics(title, artist);
-            if (nexBox != null && nexBox.Count > 0)
-                return AttachNeteaseTranslations(nexBox, searchTitle, artist);
+            // 强制刷新时跳过 NexBox 的歌词缓存，避免把上一首串回来。
+            if (!forceFresh)
+            {
+                var nexBox = NexBoxClient.TryGetLyrics(title, artist);
+                if (nexBox != null && nexBox.Count > 0)
+                    return AttachNeteaseTranslations(nexBox, searchTitle, artist);
+            }
 
             var nowPlaying = NowPlayingClient.TryGetLyric(searchTitle, artist);
             if (nowPlaying != null && nowPlaying.Count > 0) return nowPlaying;
