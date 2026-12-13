@@ -398,7 +398,7 @@ namespace WhaleLyrics
 
             foreach (string raw in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
             {
-                string line = raw.Trim();
+                string line = raw.Trim().TrimStart('\uFEFF');
                 if (line.Length == 0) continue;
 
                 var matches = TimeTag.Matches(line);
@@ -437,7 +437,7 @@ namespace WhaleLyrics
                 }
             }
 
-            result.Sort((a, b) => a.Time.CompareTo(b.Time));
+            result = result.OrderBy(x => x.Time).ToList();
             MergeSameTime(result);
             return result;
         }
